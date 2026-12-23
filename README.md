@@ -1,5 +1,7 @@
 # 🎮 3D GRAVITY EXTREME (3D 중력 반전 파쿠르)
 
+<img width="1257" height="812" alt="스크린샷 2026-12-23 145344" src="https://github.com/user-attachments/assets/340b943b-0a0e-4995-8d6c-0ec36382e366" />
+
 Three.js와 HTML5 단일 파일로 구현된 **3D 입체 중력 반전 파쿠르 액션 게임**입니다.\
 바닥뿐만 아니라 **공중에서도 언제든 무제한으로 중력을 전환**하여 극한의 가시 함정과 미로를 돌파하고, 총 10개의 3D 코스를 정복해 보세요!
 
