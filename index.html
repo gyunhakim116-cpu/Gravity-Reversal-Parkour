@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 중력 반전 파쿠르 (Extreme 3D Gravity Parkour)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #050811;
+            color: #f8fafc;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 1000px;
+            aspect-ratio: 16 / 9;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85), 0 0 30px rgba(56, 189, 248, 0.25);
+            border: 2px solid #1e293b;
+            border-radius: 1rem;
+            overflow: hidden;
+            background: #050811;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+        .neon-cyan {
+            text-shadow: 0 0 12px rgba(56, 189, 248, 0.9), 0 0 24px rgba(56, 189, 248, 0.5);
+        }
+        .btn-3d-cyan {
+            transition: all 0.12s ease;
+            box-shadow: 0 4px 0 #0284c7;
+        }
+        .btn-3d-cyan:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #0284c7;
+        }
+        .btn-3d-rose {
+            transition: all 0.12s ease;
+            box-shadow: 0 4px 0 #be123c;
+        }
+        .btn-3d-rose:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #be123c;
+        }
+        @keyframes glitch-pulse {
+            0%, 100% { filter: hue-rotate(0deg) contrast(1.05); }
+            25% { filter: hue-rotate(45deg) contrast(1.25); transform: translate(-1px, 1px); }
+            50% { filter: hue-rotate(-30deg) contrast(1.1); transform: translate(1px, -1px); }
+            75% { filter: hue-rotate(90deg) contrast(1.3); transform: translate(-1px, -1px); }
+        }
+        .glitch-active {
+            animation: glitch-pulse 0.25s infinite;
+            border-color: #a855f7 !important;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85), 0 0 40px rgba(168, 85, 247, 0.65) !important;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-2 sm:p-5">
+
+    <!-- 상단 HUD 헤더 -->
+    <div class="w-full max-w-[1000px] flex flex-wrap items-center justify-between mb-2 px-1 gap-2">
+        <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-2xl font-black tracking-tight text-sky-400 neon-cyan">
+                3D GRAVITY EXTREME
+            </h1>
+            <button id="glitch-btn" class="bg-purple-950/80 hover:bg-purple-900 border border-purple-500/60 text-purple-300 text-xs font-black px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1" title="단축키: G">
+                <span>👾 글리치 모드: OFF</span>
+            </button>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm font-bold">
+            <!-- 스테이지 선택 드롭다운 -->
+            <div class="bg-slate-900/90 px-2.5 py-1.5 rounded-lg border border-slate-700 flex items-center gap-1.5">
+                <span class="text-slate-400">스테이지:</span>
+                <select id="stage-select" class="bg-slate-800 text-sky-400 font-black rounded px-1.5 py-0.5 outline-none cursor-pointer">
+                    <option value="0">1 / 10 (입문)</option>
+                    <option value="1">2 / 10 (기초)</option>
+                    <option value="2">3 / 10 (공중 전환)</option>
+                    <option value="3">4 / 10 (지그재그)</option>
+                    <option value="4">5 / 10 (꼼수)</option>
+                    <option value="5">6 / 10 (정밀 비행)</option>
+                    <option value="6">7 / 10 (수직 미로)</option>
+                    <option value="7">8 / 10 (중력 파동)</option>
+                    <option value="8">9 / 10 (극한의 틈새)</option>
+                    <option value="9">10 / 10 ★ SPECIAL (4200px 체크포인트 코스)</option>
+                </select>
+            </div>
+
+            <div class="bg-slate-900/90 px-3 py-1.5 rounded-lg border border-slate-700">
+                실패: <span id="death-display" class="text-rose-400">0</span>
+            </div>
+
+            <button id="reset-cam-btn" class="bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-300" title="카메라 시점 초기화">
+                🎥 시점 초기화
+            </button>
+
+            <button id="sound-btn" class="bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700">
+                🔊
+            </button>
+        </div>
+    </div>
+
+    <!-- 3D 게임 뷰포트 컨테이너 -->
+    <div id="game-container">
+        <div id="canvas-wrapper" class="w-full h-full"></div>
+
+        <!-- 좌측 상단 실시간 3D 안내 배지 -->
+        <div class="absolute top-3 left-3 pointer-events-none flex flex-col gap-1 text-[11px] sm:text-xs font-bold">
+            <div id="gravity-status" class="bg-sky-950/80 border border-sky-500/50 text-sky-300 px-3 py-1 rounded-full backdrop-blur-sm">
+                ⬇ 현재 중력: 아래 (바닥)
+            </div>
+            <div id="glitch-banner" class="hidden bg-purple-950/90 border border-purple-400 text-purple-200 px-3 py-1 rounded-full backdrop-blur-sm animate-pulse">
+                👾 GLITCH AI ACTIVE: 자동 클리어 경로 연산 중...
+            </div>
+            <div class="bg-slate-900/70 text-slate-400 px-3 py-1 rounded-full backdrop-blur-sm">
+                🖱️ 마우스 드래그: 3D 시점 회전 | G키: 글리치 모드
+            </div>
+        </div>
+
+        <!-- 오버레이 화면 (시작 / 클리어) -->
+        <div id="overlay" class="absolute inset-0 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-5 text-center z-20">
+            <div class="text-xs font-black tracking-widest text-rose-400 uppercase mb-1">3D EXTREME EDITION</div>
+            <h2 id="overlay-title" class="text-3xl sm:text-5xl font-black mb-3 text-sky-400 neon-cyan">
+                3D 중력 반전 파쿠르
+            </h2>
+            <p id="overlay-desc" class="text-slate-300 text-xs sm:text-base max-w-lg mb-5 leading-relaxed">
+                이제 <span class="text-amber-400 font-bold">공중에서도 언제든 무제한으로 중력을 전환</span>할 수 있습니다!<br>
+                극한의 가시 함정 사이를 공중 부양하듯 돌파해 총 10개의 3D 코스를 정복하세요.
+            </p>
+            <div class="bg-slate-900/95 border border-slate-700 rounded-xl p-4 mb-6 text-xs sm:text-sm text-left space-y-2 w-full max-w-md shadow-xl">
+                <div class="flex justify-between"><span class="text-slate-400">좌우 이동:</span> <span class="font-bold text-white">← → 화살표 또는 A / D</span></div>
+                <div class="flex justify-between"><span class="text-slate-400">공중/지상 중력 전환:</span> <span class="font-bold text-amber-400">스페이스바 / W / ↑ (무제한)</span></div>
+                <div class="flex justify-between"><span class="text-slate-400">3D 입체 시점 회전:</span> <span class="font-bold text-sky-300">화면 마우스 드래그</span></div>
+                <div class="flex justify-between"><span class="text-slate-400">글리치 자동 클리어:</span> <span class="font-bold text-purple-400">G 키 또는 상단 버튼</span></div>
+            </div>
+            <button id="start-btn" class="btn-3d-cyan bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-base sm:text-lg px-9 py-3.5 rounded-xl cursor-pointer">
+                3D 파쿠르 시작하기
+            </button>
+        </div>
+    </div>
+
+    <!-- 하단 컨트롤러 (모바일 & 마우스 플레이어용) -->
+    <div class="w-full max-w-[1000px] mt-3 flex items-center justify-between gap-3 px-1">
+        <div class="flex gap-2 sm:gap-3">
+            <button id="btn-left" class="bg-slate-800 active:bg-slate-700 border border-slate-600 text-white font-bold w-16 h-14 sm:w-20 sm:h-14 rounded-xl flex items-center justify-center text-xl shadow-lg">
+                ◀
+            </button>
+            <button id="btn-right" class="bg-slate-800 active:bg-slate-700 border border-slate-600 text-white font-bold w-16 h-14 sm:w-20 sm:h-14 rounded-xl flex items-center justify-center text-xl shadow-lg">
+                ▶
+            </button>
+        </div>
+
+        <button id="btn-gravity" class="btn-3d-rose bg-rose-500 hover:bg-rose-400 text-white font-black h-14 px-6 sm:px-12 rounded-xl flex items-center justify-center gap-2 text-base sm:text-lg flex-1 max-w-sm">
+            <span>⚡ 공중 중력 전환</span>
+        </button>
+    </div>
+
+    <script>
+        /**
+         * 3D 중력 반전 파쿠르 엔진 (Three.js 기반)
+         * - 논리 좌표계: X (0 ~ 960), Y (0 ~ 540, 상단이 0, 하단이 540인 2D 좌표를 3D 공간으로 매핑)
+         */
+
+        const wrapper = document.getElementById('canvas-wrapper');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+        const stageSelect = document.getElementById('stage-select');
+        const deathDisplay = document.getElementById('death-display');
+        const gravityStatus = document.getElementById('gravity-status');
+        const soundBtn = document.getElementById('sound-btn');
+        const resetCamBtn = document.getElementById('reset-cam-btn');
+        const glitchBtn = document.getElementById('glitch-btn');
+        const glitchBanner = document.getElementById('glitch-banner');
+        const gameContainer = document.getElementById('game-container');
+
+        // 논리 공간 상수
+        const LOGICAL_W = 960;
+        const LOGICAL_H = 540;
+        const SCALE = 0.05;
+
+        function toWorldX(lx, lw = 0) {
+            return ((lx + lw / 2) - LOGICAL_W / 2) * SCALE;
+        }
+        function toWorldY(ly, lh = 0) {
+            return (LOGICAL_H / 2 - (ly + lh / 2)) * SCALE;
+        }
+
+        // ================= Web Audio 효과음 시스템 =================
+        let soundEnabled = true;
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+
+                if (type === 'flip') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(240, now);
+                    osc.frequency.exponentialRampToValueAtTime(580, now + 0.14);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
+                    osc.start(now);
+                    osc.stop(now + 0.14);
+                } else if (type === 'death') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(160, now);
+                    osc.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+                    gain.gain.setValueAtTime(0.18, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.28);
+                    osc.start(now);
+                    osc.stop(now + 0.28);
+                } else if (type === 'clear') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.08);
+                    osc.frequency.setValueAtTime(783.99, now + 0.16);
+                    osc.frequency.setValueAtTime(1046.50, now + 0.24);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+                    osc.start(now);
+                    osc.stop(now + 0.45);
+                } else if (type === 'checkpoint') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(587.33, now);
+                    osc.frequency.setValueAtTime(880.00, now + 0.09);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                    osc.start(now);
+                    osc.stop(now + 0.25);
+                }
+            } catch (e) {
+                // 오디오 컨텍스트 제한 예외 무시
+            }
+        }
+
+        soundBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+            soundBtn.blur();
+        });
+
+        // ================= Three.js 3D 씬 초기화 =================
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050811);
+        scene.fog = new THREE.FogExp2(0x050811, 0.016);
+
+        const camera = new THREE.PerspectiveCamera(45, LOGICAL_W / LOGICAL_H, 0.1, 200);
+        const defaultCamPos = { x: 0, y: 0, z: 36 };
+        let camOffset = { yaw: 0, pitch: 0.06 };
+        camera.position.set(defaultCamPos.x, defaultCamPos.y, defaultCamPos.z);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        wrapper.appendChild(renderer.domElement);
+
+        // 조명 설정
+        const ambientLight = new THREE.AmbientLight(0x94a3b8, 0.7);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+        dirLight.position.set(12, 22, 25);
+        scene.add(dirLight);
+
+        const playerLight = new THREE.PointLight(0x38bdf8, 1.8, 16);
+        scene.add(playerLight);
+
+        // 3D 배경 그리드 및 입체 기둥 연출
+        const bgGroup = new THREE.Group();
+        scene.add(bgGroup);
+
+        const gridHelper = new THREE.GridHelper(160, 80, 0x1e293b, 0x0f172a);
+        gridHelper.rotation.x = Math.PI / 2;
+        gridHelper.position.z = -5;
+        bgGroup.add(gridHelper);
+
+        const bgPillarGeo = new THREE.BoxGeometry(1.2, 34, 1.2);
+        const bgPillarMat = new THREE.MeshStandardMaterial({
+            color: 0x0f172a,
+            roughness: 0.7,
+            metalness: 0.3
+        });
+        for (let i = -36; i <= 36; i += 6) {
+            const pillar = new THREE.Mesh(bgPillarGeo, bgPillarMat);
+            pillar.position.set(i, 0, -8 - Math.abs(i % 18) * 0.15);
+            bgGroup.add(pillar);
+        }
+
+        // 스테이지 오브젝트 컨테이너 & 파티클 배열
+        const stageGroup = new THREE.Group();
+        scene.add(stageGroup);
+        let particles3D = [];
+        let glitchGhosts = [];
+        let checkpointMeshes = [];
+        let goalRing1 = null;
+        let goalRing2 = null;
+        let goalCore = null;
+
+        // 글리치 AI 미래 예측 궤적 라인
+        const aiLineGeo = new THREE.BufferGeometry();
+        const aiLineMat = new THREE.LineBasicMaterial({ color: 0xd946ef, transparent: true, opacity: 0.75 });
+        const aiTrajectoryLine = new THREE.Line(aiLineGeo, aiLineMat);
+        aiTrajectoryLine.visible = false;
+        scene.add(aiTrajectoryLine);
+
+        // 3D 플레이어 메쉬 생성
+        const playerGroup = new THREE.Group();
+        scene.add(playerGroup);
+
+        const playerGeo = new THREE.BoxGeometry(28 * SCALE, 28 * SCALE, 28 * SCALE);
+        const playerMat = new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            emissive: 0x0284c7,
+            emissiveIntensity: 0.65,
+            roughness: 0.25,
+            metalness: 0.4
+        });
+        const playerMesh = new THREE.Mesh(playerGeo, playerMat);
+        playerGroup.add(playerMesh);
+
+        const wireGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(30 * SCALE, 30 * SCALE, 30 * SCALE));
+        const wireMat = new THREE.LineBasicMaterial({ color: 0xffffff });
+        const playerWire = new THREE.LineSegments(wireGeo, wireMat);
+        playerGroup.add(playerWire);
+
+        function spawnParticles3D(lx, ly, colorHex, count = 14) {
+            const wx = toWorldX(lx);
+            const wy = toWorldY(ly);
+            const geo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.set(wx, wy, (Math.random() - 0.5) * 1.4);
+                scene.add(mesh);
+                particles3D.push({
+                    mesh,
+                    vx: (Math.random() - 0.5) * 0.42,
+                    vy: (Math.random() - 0.5) * 0.42,
+                    vz: (Math.random() - 0.5) * 0.42,
+                    life: 1.0
+                });
+            }
+        }
+
+        // 마우스 드래그로 3D 카메라 회전
+        let isDragging = false;
+        let prevMouse = { x: 0, y: 0 };
+
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            const dx = e.clientX - prevMouse.x;
+            const dy = e.clientY - prevMouse.y;
+            camOffset.yaw = Math.max(-0.55, Math.min(0.55, camOffset.yaw - dx * 0.004));
+            camOffset.pitch = Math.max(-0.35, Math.min(0.45, camOffset.pitch + dy * 0.004));
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        resetCamBtn.addEventListener('click', () => {
+            camOffset = { yaw: 0, pitch: 0.06 };
+            resetCamBtn.blur();
+        });
+
+        function onResize() {
+            if (!wrapper.clientWidth || !wrapper.clientHeight) return;
+            camera.aspect = wrapper.clientWidth / wrapper.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
+        }
+        window.addEventListener('resize', onResize);
+
+        // ================= 총 10개 스테이지 데이터 =================
+        const baseWalls = [
+            { x: 0, y: 0, w: 960, h: 24 },
+            { x: 0, y: 516, w: 960, h: 24 },
+            { x: 0, y: 0, w: 24, h: 540 },
+            { x: 936, y: 0, w: 24, h: 540 }
+        ];
+
+        const stages = [
+            // Stage 1: 입문 - 기본 중력 전환과 가시 웅덩이
+            {
+                spawn: { x: 60, y: 450 },
+                goal: { x: 870, y: 450, w: 40, h: 55 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 300, y: 24, w: 360, h: 170 }
+                ],
+                spikes: [
+                    { x: 340, y: 498, w: 280, h: 18, dir: 'up' }
+                ]
+            },
+            // Stage 2: 기초 - 상하 교차 발판
+            {
+                spawn: { x: 60, y: 450 },
+                goal: { x: 870, y: 45, w: 40, h: 55 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 240, y: 340, w: 160, h: 176 },
+                    { x: 540, y: 24, w: 160, h: 190 }
+                ],
+                spikes: [
+                    { x: 410, y: 498, w: 490, h: 18, dir: 'up' },
+                    { x: 24, y: 24, w: 210, h: 18, dir: 'down' }
+                ]
+            },
+            // Stage 3: 공중 전환 - 공중에서 중력을 다시 뒤집어 착지
+            {
+                spawn: { x: 60, y: 450 },
+                goal: { x: 870, y: 240, w: 40, h: 60 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 380, y: 240, w: 180, h: 32 },
+                    { x: 760, y: 310, w: 176, h: 206 }
+                ],
+                spikes: [
+                    { x: 220, y: 498, w: 530, h: 18, dir: 'up' },
+                    { x: 220, y: 24, w: 530, h: 18, dir: 'down' }
+                ]
+            },
+            // Stage 4: 지그재그 - 좁은 기둥 사이를 공중 전환으로 돌파
+            {
+                spawn: { x: 60, y: 450 },
+                goal: { x: 870, y: 50, w: 40, h: 55 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 250, y: 210, w: 36, h: 306 },
+                    { x: 480, y: 24, w: 36, h: 306 },
+                    { x: 710, y: 210, w: 36, h: 306 }
+                ],
+                spikes: [
+                    { x: 290, y: 498, w: 180, h: 18, dir: 'up' },
+                    { x: 520, y: 24, w: 180, h: 18, dir: 'down' }
+                ]
+            },
+            // Stage 5: 꼼수 - 엇갈림 배플 가시 터널
+            {
+                spawn: { x: 60, y: 255 },
+                goal: { x: 865, y: 250, w: 40, h: 55 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 24, y: 310, w: 130, h: 206 },
+                    { x: 796, y: 310, w: 140, h: 206 },
+                    { x: 190, y: 120, w: 570, h: 24 },
+                    { x: 190, y: 396, w: 570, h: 24 },
+                    { x: 310, y: 144, w: 28, h: 110 },
+                    { x: 460, y: 286, w: 28, h: 110 },
+                    { x: 610, y: 144, w: 28, h: 110 }
+                ],
+                spikes: [
+                    { x: 195, y: 144, w: 560, h: 18, dir: 'down' },
+                    { x: 195, y: 378, w: 560, h: 18, dir: 'up' },
+                    { x: 308, y: 254, w: 32, h: 18, dir: 'down' },
+                    { x: 458, y: 268, w: 32, h: 18, dir: 'up' },
+                    { x: 608, y: 254, w: 32, h: 18, dir: 'down' },
+                    { x: 170, y: 498, w: 610, h: 18, dir: 'up' }
+                ]
+            },
+            // Stage 6: 정밀 비행 - 발판 없이 공중 중력 전환만으로 가시 섬 회피
+            {
+                spawn: { x: 60, y: 450 },
+                goal: { x: 870, y: 240, w: 40, h: 60 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 300, y: 170, w: 60, h: 60 },
+                    { x: 560, y: 310, w: 60, h: 60 }
+                ],
+                spikes: [
+                    { x: 180, y: 498, w: 720, h: 18, dir: 'up' },
+                    { x: 180, y: 24, w: 720, h: 18, dir: 'down' },
+                    { x: 295, y: 152, w: 70, h: 18, dir: 'up' },
+                    { x: 295, y: 230, w: 70, h: 18, dir: 'down' },
+                    { x: 555, y: 292, w: 70, h: 18, dir: 'up' },
+                    { x: 555, y: 370, w: 70, h: 18, dir: 'down' }
+                ]
+            },
+            // Stage 7: 수직 미로 - 3단계 상승 및 하강 셔틀
+            {
+                spawn: { x: 60, y: 460 },
+                goal: { x: 870, y: 450, w: 40, h: 55 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 260, y: 130, w: 32, h: 386 },
+                    { x: 500, y: 24, w: 32, h: 386 },
+                    { x: 730, y: 130, w: 32, h: 386 }
+                ],
+                spikes: [
+                    { x: 24, y: 24, w: 220, h: 18, dir: 'down' },
+                    { x: 296, y: 498, w: 200, h: 18, dir: 'up' },
+                    { x: 536, y: 24, w: 190, h: 18, dir: 'down' }
+                ]
+            },
+            // Stage 8: 중력 파동 - 계단형 가시 파도를 넘는 리듬 비행
+            {
+                spawn: { x: 60, y: 250 },
+                goal: { x: 870, y: 240, w: 40, h: 60 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 24, y: 300, w: 110, h: 216 },
+                    { x: 240, y: 220, w: 90, h: 24 },
+                    { x: 450, y: 300, w: 90, h: 24 },
+                    { x: 660, y: 190, w: 90, h: 24 }
+                ],
+                spikes: [
+                    { x: 150, y: 498, w: 770, h: 18, dir: 'up' },
+                    { x: 150, y: 24, w: 770, h: 18, dir: 'down' },
+                    { x: 245, y: 202, w: 80, h: 18, dir: 'up' },
+                    { x: 455, y: 324, w: 80, h: 18, dir: 'down' },
+                    { x: 665, y: 172, w: 80, h: 18, dir: 'up' }
+                ]
+            },
+            // Stage 9: 극한의 틈새 - 4단계 S자 중력 역전 회랑
+            {
+                spawn: { x: 55, y: 455 },
+                goal: { x: 875, y: 450, w: 40, h: 55 },
+                platforms: [
+                    ...baseWalls,
+                    { x: 200, y: 190, w: 32, h: 326 },
+                    { x: 350, y: 245, w: 90, h: 24 },
+                    { x: 550, y: 24, w: 32, h: 326 },
+                    { x: 730, y: 24, w: 32, h: 165 },
+                    { x: 730, y: 315, w: 32, h: 201 }
+                ],
+                spikes: [
+                    { x: 235, y: 24, w: 140, h: 18, dir: 'down' },
+                    { x: 355, y: 227, w: 80, h: 18, dir: 'up' },
+                    { x: 355, y: 269, w: 80, h: 18, dir: 'down' },
+                    { x: 585, y: 498, w: 130, h: 18, dir: 'up' },
+                    { x: 732, y: 189, w: 28, h: 16, dir: 'down' },
+                    { x: 732, y: 299, w: 28, h: 16, dir: 'up' }
+                ]
+            },
+            // Stage 10: ★ SPECIAL LONG MARATHON COURSE (가로 4200px + 난이도 하향 + 중간 체크포인트 3곳)
+            {
+                width: 4200,
+                spawn: { x: 60, y: 255 },
+                checkpoints: [
+                    { x: 1020, y: 235, w: 36, h: 60 },
+                    { x: 2040, y: 235, w: 36, h: 60 },
+                    { x: 3060, y: 235, w: 36, h: 60 }
+                ],
+                goal: { x: 4090, y: 240, w: 40, h: 55 },
+                platforms: [
+                    // 스페셜 전용 4200px 외곽 프레임
+                    { x: 0, y: 0, w: 4200, h: 24 },
+                    { x: 0, y: 516, w: 4200, h: 24 },
+                    { x: 0, y: 0, w: 24, h: 540 },
+                    { x: 4176, y: 0, w: 24, h: 540 },
+
+                    // [섹션 1: x 24 ~ 980] 여유로운 교차 기둥 코스
+                    { x: 24, y: 295, w: 90, h: 221 },
+                    { x: 230, y: 24, w: 28, h: 185 },
+                    { x: 440, y: 325, w: 28, h: 191 },
+                    { x: 650, y: 24, w: 28, h: 195 },
+                    { x: 840, y: 320, w: 28, h: 196 },
+
+                    // [체크포인트 1 안전 섬: x 980 ~ 1100]
+                    { x: 980, y: 295, w: 120, h: 221 },
+
+                    // [섹션 2: x 1100 ~ 2000] 넓은 공중 부양 & 중앙 섬 회피
+                    { x: 1260, y: 245, w: 80, h: 36 },
+                    { x: 1490, y: 140, w: 80, h: 28 },
+                    { x: 1490, y: 372, w: 80, h: 28 },
+                    { x: 1740, y: 235, w: 85, h: 50 },
+
+                    // [체크포인트 2 안전 섬: x 2000 ~ 2120]
+                    { x: 2000, y: 295, w: 120, h: 221 },
+
+                    // [섹션 3: x 2120 ~ 3020] 넓은 네온 협곡 터널
+                    { x: 2180, y: 90, w: 780, h: 24 },
+                    { x: 2180, y: 426, w: 780, h: 24 },
+                    { x: 2340, y: 114, w: 26, h: 95 },
+                    { x: 2560, y: 331, w: 26, h: 95 },
+                    { x: 2780, y: 114, w: 26, h: 95 },
+
+                    // [체크포인트 3 안전 섬: x 3020 ~ 3140]
+                    { x: 3020, y: 295, w: 120, h: 221 },
+
+                    // [섹션 4: x 3140 ~ 4176] 피날레 와이드 게이트 & 도착지
+                    { x: 3290, y: 24, w: 28, h: 155 },
+                    { x: 3290, y: 350, w: 28, h: 166 },
+                    { x: 3540, y: 24, w: 28, h: 170 },
+                    { x: 3540, y: 365, w: 28, h: 151 },
+                    { x: 3790, y: 24, w: 28, h: 150 },
+                    { x: 3790, y: 345, w: 28, h: 171 },
+                    { x: 4030, y: 295, w: 146, h: 221 }
+                ],
+                spikes: [
+                    // 구간별 바닥/천장 가시
+                    { x: 120, y: 498, w: 850, h: 18, dir: 'up' },
+                    { x: 120, y: 24, w: 850, h: 18, dir: 'down' },
+
+                    { x: 1110, y: 498, w: 880, h: 18, dir: 'up' },
+                    { x: 1110, y: 24, w: 880, h: 18, dir: 'down' },
+
+                    { x: 2130, y: 498, w: 880, h: 18, dir: 'up' },
+                    { x: 2130, y: 24, w: 880, h: 18, dir: 'down' },
+
+                    { x: 3150, y: 498, w: 870, h: 18, dir: 'up' },
+                    { x: 3150, y: 24, w: 870, h: 18, dir: 'down' },
+
+                    // 섹션 1 기둥 끝단 가시
+                    { x: 228, y: 209, w: 32, h: 16, dir: 'down' },
+                    { x: 438, y: 309, w: 32, h: 16, dir: 'up' },
+                    { x: 648, y: 219, w: 32, h: 16, dir: 'down' },
+                    { x: 838, y: 304, w: 32, h: 16, dir: 'up' },
+
+                    // 섹션 2 중앙 섬 가시
+                    { x: 1264, y: 229, w: 72, h: 16, dir: 'up' },
+                    { x: 1264, y: 281, w: 72, h: 16, dir: 'down' },
+                    { x: 1744, y: 219, w: 77, h: 16, dir: 'up' },
+                    { x: 1744, y: 285, w: 77, h: 16, dir: 'down' },
+
+                    // 섹션 3 터널 내부 가시
+                    { x: 2185, y: 114, w: 770, h: 16, dir: 'down' },
+                    { x: 2185, y: 410, w: 770, h: 16, dir: 'up' },
+                    { x: 2338, y: 209, w: 30, h: 16, dir: 'down' },
+                    { x: 2558, y: 315, w: 30, h: 16, dir: 'up' },
+                    { x: 2778, y: 209, w: 30, h: 16, dir: 'down' },
+
+                    // 섹션 4 와이드 게이트 가시
+                    { x: 3288, y: 179, w: 32, h: 16, dir: 'down' },
+                    { x: 3288, y: 334, w: 32, h: 16, dir: 'up' },
+                    { x: 3538, y: 194, w: 32, h: 16, dir: 'down' },
+                    { x: 3538, y: 349, w: 32, h: 16, dir: 'up' },
+                    { x: 3788, y: 174, w: 32, h: 16, dir: 'down' },
+                    { x: 3788, y: 329, w: 32, h: 16, dir: 'up' }
+                ]
+            }
+        ];
+
+        // ================= 3D 스테이지 메쉬 빌더 =================
+        function buildStage3D(stage) {
+            while (stageGroup.children.length > 0) {
+                stageGroup.remove(stageGroup.children[0]);
+            }
+            checkpointMeshes = [];
+
+            const platMat = new THREE.MeshStandardMaterial({
+                color: 0x1e293b,
+                roughness: 0.4,
+                metalness: 0.5
+            });
+            const edgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 });
+
+            // 1. 3D 발판 및 외곽 네온 라인 생성
+            stage.platforms.forEach(p => {
+                const w3 = p.w * SCALE;
+                const h3 = p.h * SCALE;
+                const d3 = 3.2;
+                const geo = new THREE.BoxGeometry(w3, h3, d3);
+                const mesh = new THREE.Mesh(geo, platMat);
+                mesh.position.set(toWorldX(p.x, p.w), toWorldY(p.y, p.h), 0);
+
+                const edges = new THREE.EdgesGeometry(geo);
+                const line = new THREE.LineSegments(edges, edgeMat);
+                mesh.add(line);
+
+                stageGroup.add(mesh);
+            });
+
+            // 2. 3D 입체 원뿔 가시(Spike) 생성
+            const spikeMat = new THREE.MeshStandardMaterial({
+                color: 0xf43f5e,
+                emissive: 0x9f1239,
+                emissiveIntensity: 0.6,
+                roughness: 0.3
+            });
+
+            stage.spikes.forEach(s => {
+                const spikeSpacing = 18;
+                const count = Math.max(1, Math.floor(s.w / spikeSpacing));
+                const stepW = s.w / count;
+                const radius = (stepW * 0.48) * SCALE;
+                const height = s.h * SCALE;
+                const coneGeo = new THREE.ConeGeometry(radius, height, 6);
+
+                for (let i = 0; i < count; i++) {
+                    const lx = s.x + i * stepW;
+                    const wx = toWorldX(lx, stepW);
+                    const wy = toWorldY(s.y, s.h);
+
+                    // 앞뒤 2열로 입체 가시 배치
+                    [-0.65, 0.65].forEach(zPos => {
+                        const cone = new THREE.Mesh(coneGeo, spikeMat);
+                        cone.position.set(wx, wy, zPos);
+                        if (s.dir === 'down') {
+                            cone.rotation.z = Math.PI;
+                        }
+                        stageGroup.add(cone);
+                    });
+                }
+            });
+
+            // 3. 3D 회전 포탈(목표 지점) 생성
+            const gx = toWorldX(stage.goal.x, stage.goal.w);
+            const gy = toWorldY(stage.goal.y, stage.goal.h);
+
+            const ringGeo1 = new THREE.TorusGeometry(1.35, 0.14, 12, 32);
+            const ringMat1 = new THREE.MeshStandardMaterial({
+                color: 0x10b981,
+                emissive: 0x059669,
+                emissiveIntensity: 0.9
+            });
+            goalRing1 = new THREE.Mesh(ringGeo1, ringMat1);
+            goalRing1.position.set(gx, gy, 0);
+            stageGroup.add(goalRing1);
+
+            const ringGeo2 = new THREE.TorusGeometry(0.95, 0.1, 12, 24);
+            const ringMat2 = new THREE.MeshStandardMaterial({
+                color: 0x6ee7b7,
+                emissive: 0x10b981,
+                emissiveIntensity: 0.9
+            });
+            goalRing2 = new THREE.Mesh(ringGeo2, ringMat2);
+            goalRing2.position.set(gx, gy, 0);
+            stageGroup.add(goalRing2);
+
+            const coreGeo = new THREE.OctahedronGeometry(0.55, 0);
+            const coreMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                emissive: 0x34d399,
+                emissiveIntensity: 1.0
+            });
+            goalCore = new THREE.Mesh(coreGeo, coreMat);
+            goalCore.position.set(gx, gy, 0);
+            stageGroup.add(goalCore);
+
+            // 4. 중간 체크포인트 크리스탈 비콘 생성
+            if (stage.checkpoints && stage.checkpoints.length > 0) {
+                stage.checkpoints.forEach((cp, idx) => {
+                    const cx = toWorldX(cp.x, cp.w);
+                    const cy = toWorldY(cp.y, cp.h);
+                    const isPassed = idx <= activeCheckpointIdx;
+
+                    const cpGeo = new THREE.OctahedronGeometry(0.65, 0);
+                    const cpMat = new THREE.MeshStandardMaterial({
+                        color: isPassed ? 0x38bdf8 : 0x64748b,
+                        emissive: isPassed ? 0x0284c7 : 0x1e293b,
+                        emissiveIntensity: isPassed ? 0.95 : 0.3
+                    });
+                    const cpMesh = new THREE.Mesh(cpGeo, cpMat);
+                    cpMesh.position.set(cx, cy, 0);
+                    stageGroup.add(cpMesh);
+                    checkpointMeshes.push(cpMesh);
+                });
+            }
+        }
+
+        // ================= 게임 물리 및 상태 로직 =================
+        let gameState = 'START';
+        let currentStageIdx = 0;
+        let activeCheckpointIdx = -1;
+        let deathCount = 0;
+        let glitchMode = false;
+        let glitchCooldown = 0;
+        let glitchStuckTimer = 0;
+        let glitchLastX = 0;
+        const keys = { left: false, right: false };
+
+        function toggleGlitchMode() {
+            glitchMode = !glitchMode;
+            if (glitchMode) {
+                glitchStuckTimer = 0;
+                glitchLastX = player.x;
+                glitchBtn.innerHTML = '<span>👾 글리치 모드: ON</span>';
+                glitchBtn.className = 'bg-purple-600 border border-purple-300 text-white text-xs font-black px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 shadow-[0_0_15px_rgba(168,85,247,0.8)]';
+                glitchBanner.classList.remove('hidden');
+                gameContainer.classList.add('glitch-active');
+                aiTrajectoryLine.visible = true;
+                if (gameState !== 'PLAYING') {
+                    if (gameState === 'CLEAR_ALL') loadStage(0);
+                    gameState = 'PLAYING';
+                    overlay.classList.add('hidden');
+                }
+            } else {
+                glitchBtn.innerHTML = '<span>👾 글리치 모드: OFF</span>';
+                glitchBtn.className = 'bg-purple-950/80 hover:bg-purple-900 border border-purple-500/60 text-purple-300 text-xs font-black px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1';
+                glitchBanner.classList.add('hidden');
+                gameContainer.classList.remove('glitch-active');
+                aiTrajectoryLine.visible = false;
+                playerGroup.scale.set(1, 1, 1);
+                updateGravityHUD();
+            }
+        }
+        glitchBtn.addEventListener('click', () => {
+            toggleGlitchMode();
+            glitchBtn.blur();
+        });
+
+        function spawnGlitchGhost() {
+            const ghostGeo = new THREE.BoxGeometry(28 * SCALE, 28 * SCALE, 28 * SCALE);
+            const ghostColors = [0xa855f7, 0x22d3ee, 0xec4899];
+            const c = ghostColors[Math.floor(Math.random() * ghostColors.length)];
+            const ghostMat = new THREE.MeshBasicMaterial({
+                color: c,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.65
+            });
+            const mesh = new THREE.Mesh(ghostGeo, ghostMat);
+            mesh.position.copy(playerGroup.position);
+            mesh.rotation.copy(playerMesh.rotation);
+            scene.add(mesh);
+            glitchGhosts.push({ mesh, life: 1.0 });
+        }
+
+        // 글리치 모드 전용 스마트 경로 탐색 & 미래 예측 AI (보완판)
+        function runGlitchAI(stage) {
+            if (glitchCooldown > 0) glitchCooldown--;
+
+            const stageW = stage.width || LOGICAL_W;
+            const stageH = LOGICAL_H;
+            const goalCenterX = stage.goal.x + stage.goal.w / 2;
+            const goalCenterY = stage.goal.y + stage.goal.h / 2;
+            const playerCenterX = player.x + player.w / 2;
+            const playerCenterY = player.y + player.h / 2;
+
+            // 1. 맵 전체 BFS 격자 길찾기로 장애물·가시를 우회하는 정확한 웨이포인트 탐색
+            const CELL = 30;
+            const cols = Math.ceil(stageW / CELL);
+            const rows = Math.ceil(stageH / CELL);
+
+            const isBlocked = (c, r) => {
+                if (c < 0 || c >= cols || r < 0 || r >= rows) return true;
+                const box = { x: c * CELL + 2, y: r * CELL + 2, w: CELL - 4, h: CELL - 4 };
+                if (stage.platforms.some(p => checkRectCollision(box, p))) return true;
+                if (stage.spikes.some(s => checkRectCollision(box, s))) return true;
+                return false;
+            };
+
+            const startC = Math.max(0, Math.min(cols - 1, Math.floor(playerCenterX / CELL)));
+            const startR = Math.max(0, Math.min(rows - 1, Math.floor(playerCenterY / CELL)));
+            const goalC = Math.max(0, Math.min(cols - 1, Math.floor(goalCenterX / CELL)));
+            const goalR = Math.max(0, Math.min(rows - 1, Math.floor(goalCenterY / CELL)));
+
+            const visited = new Uint8Array(cols * rows);
+            const parent = new Int32Array(cols * rows).fill(-1);
+            const queue = [startR * cols + startC];
+            visited[startR * cols + startC] = 1;
+
+            let foundIdx = -1;
+            let closestIdx = startR * cols + startC;
+            let minGoalDist = Infinity;
+
+            const dirs = [[1, 0], [0, -1], [0, 1], [-1, 0], [1, -1], [1, 1]];
+            let head = 0;
+            while (head < queue.length) {
+                const curr = queue[head++];
+                const cr = Math.floor(curr / cols);
+                const cc = curr % cols;
+
+                const dGoal = Math.hypot(cc - goalC, cr - goalR);
+                if (dGoal < minGoalDist) {
+                    minGoalDist = dGoal;
+                    closestIdx = curr;
+                }
+                if (cc === goalC && cr === goalR) {
+                    foundIdx = curr;
+                    break;
+                }
+
+                for (const [dc, dr] of dirs) {
+                    const nc = cc + dc;
+                    const nr = cr + dr;
+                    if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+                    const nIdx = nr * cols + nc;
+                    if (visited[nIdx]) continue;
+                    // 대각선 이동 시 인접 직교 칸도 비어있는지 확인
+                    if (dc !== 0 && dr !== 0 && (isBlocked(cc + dc, cr) || isBlocked(cc, cr + dr))) continue;
+                    if (isBlocked(nc, nr)) continue;
+                    visited[nIdx] = 1;
+                    parent[nIdx] = curr;
+                    queue.push(nIdx);
+                }
+            }
+
+            // 경로 역추적 및 3D 예측 궤적 라인 표시
+            const pathCells = [];
+            let trace = foundIdx !== -1 ? foundIdx : closestIdx;
+            while (trace !== -1) {
+                pathCells.push({
+                    x: (trace % cols) * CELL + CELL / 2,
+                    y: Math.floor(trace / cols) * CELL + CELL / 2
+                });
+                trace = parent[trace];
+            }
+            pathCells.reverse();
+
+            if (pathCells.length > 1) {
+                const linePts = pathCells.slice(0, 35).map(pt => new THREE.Vector3(toWorldX(pt.x), toWorldY(pt.y), 0.35));
+                aiLineGeo.setFromPoints(linePts);
+            }
+
+            // 전방 3~4칸 앞의 웨이포인트를 목표 지점으로 설정
+            const wp = pathCells[Math.min(pathCells.length - 1, 3)] || { x: goalCenterX, y: goalCenterY };
+            const dx = wp.x - playerCenterX;
+            const dy = wp.y - playerCenterY;
+
+            // 2. X축 이동 제어 (목표 웨이포인트 방향으로 속도 조절)
+            if (Math.abs(dx) > 4) {
+                player.vx = Math.sign(dx) * player.speed * 1.15;
+            } else {
+                player.vx *= 0.5;
+            }
+
+            // 3. Y축 정밀 중력 호버링 제어 (웨이포인트 Y 높이를 정확히 추종)
+            const predictedY = playerCenterY + player.vy * 4.5;
+            const desiredDir = dy > 6 ? 1 : (dy < -6 ? -1 : (predictedY > wp.y ? -1 : 1));
+
+            if (player.gravityDir !== desiredDir && glitchCooldown === 0) {
+                flipGravity();
+                glitchCooldown = 3;
+            }
+
+            // 목표 Y 근처에서 급강하/급상승을 줄여 바늘구멍 틈새도 안정적으로 통과
+            if (Math.abs(dy) < 28 && Math.abs(player.vy) > 4.2) {
+                player.vy *= 0.72;
+            }
+
+            // 4. 벽 걸림(Stuck) 감지 시 경로상의 다음 안전한 웨이포인트로 즉시 글리치 텔레포트
+            if (Math.abs(player.x - glitchLastX) < 1.2) {
+                glitchStuckTimer++;
+            } else {
+                glitchStuckTimer = Math.max(0, glitchStuckTimer - 2);
+                glitchLastX = player.x;
+            }
+
+            if (glitchStuckTimer > 16) {
+                const warpTarget = pathCells[Math.min(pathCells.length - 1, 4)] || { x: goalCenterX, y: goalCenterY };
+                spawnParticles3D(playerCenterX, playerCenterY, 0xa855f7, 16);
+                player.x = Math.max(28, Math.min(stageW - 58, warpTarget.x - player.w / 2));
+                player.y = Math.max(28, Math.min(stageH - 58, warpTarget.y - player.h / 2));
+                player.vy = 0;
+                spawnParticles3D(player.x + player.w / 2, player.y + player.h / 2, 0x22d3ee, 16);
+                glitchStuckTimer = 0;
+                glitchLastX = player.x;
+            }
+        }
+
+        const player = {
+            x: 60,
+            y: 450,
+            w: 28,
+            h: 28,
+            vx: 0,
+            vy: 0,
+            speed: 5.4,
+            gravityDir: 1, // 1: 아래, -1: 위
+            gravityForce: 0.62,
+            maxFallSpeed: 13.5,
+            isGrounded: false,
+            flipCount: 0
+        };
+
+        function updateGravityHUD() {
+            if (player.gravityDir === 1) {
+                gravityStatus.textContent = '⬇ 현재 중력: 아래 (바닥)';
+                gravityStatus.className = 'bg-sky-950/85 border border-sky-500/60 text-sky-300 px-3 py-1 rounded-full backdrop-blur-sm';
+                playerMat.color.setHex(0x38bdf8);
+                playerMat.emissive.setHex(0x0284c7);
+                playerLight.color.setHex(0x38bdf8);
+            } else {
+                gravityStatus.textContent = '⬆ 현재 중력: 위 (천장)';
+                gravityStatus.className = 'bg-amber-950/85 border border-amber-500/60 text-amber-300 px-3 py-1 rounded-full backdrop-blur-sm';
+                playerMat.color.setHex(0xfbbf24);
+                playerMat.emissive.setHex(0xd97706);
+                playerLight.color.setHex(0xfbbf24);
+            }
+        }
+
+        function loadStage(index, keepCheckpoint = false) {
+            currentStageIdx = index;
+            stageSelect.value = String(index);
+            const stage = stages[index];
+
+            if (!keepCheckpoint) {
+                activeCheckpointIdx = -1;
+            }
+
+            if (keepCheckpoint && activeCheckpointIdx >= 0 && stage.checkpoints && stage.checkpoints[activeCheckpointIdx]) {
+                const cp = stage.checkpoints[activeCheckpointIdx];
+                player.x = cp.x + 4;
+                player.y = cp.y + 15;
+            } else {
+                player.x = stage.spawn.x;
+                player.y = stage.spawn.y;
+            }
+
+            player.vx = 0;
+            player.vy = 0;
+            player.gravityDir = 1;
+            player.isGrounded = false;
+            player.flipCount = 0;
+
+            updateGravityHUD();
+            buildStage3D(stage);
+            syncPlayer3D();
+        }
+
+        // 공중에서도 언제든 무제한 중력 전환 가능
+        function flipGravity() {
+            if (gameState !== 'PLAYING') return;
+            player.gravityDir *= -1;
+            player.isGrounded = false;
+            player.flipCount++;
+            // 공중 전환 시 즉각적인 반응성을 위해 반대 방향 초기 추진력 부여
+            player.vy = player.gravityDir * 2.8;
+
+            playSound('flip');
+            updateGravityHUD();
+            const colorHex = player.gravityDir === 1 ? 0x38bdf8 : 0xfbbf24;
+            spawnParticles3D(player.x + player.w / 2, player.y + player.h / 2, colorHex, 12);
+        }
+
+        function checkRectCollision(r1, r2) {
+            return (
+                r1.x < r2.x + r2.w &&
+                r1.x + r1.w > r2.x &&
+                r1.y < r2.y + r2.h &&
+                r1.y + r1.h > r2.y
+            );
+        }
+
+        function handleDeath() {
+            deathCount++;
+            deathDisplay.textContent = deathCount;
+            playSound('death');
+            spawnParticles3D(player.x + player.w / 2, player.y + player.h / 2, 0xf43f5e, 26);
+
+            // 카메라 흔들림 연출 및 활성 체크포인트에서 부활
+            camera.position.z += 1.4;
+            loadStage(currentStageIdx, true);
+        }
+
+        function syncPlayer3D() {
+            const wx = toWorldX(player.x, player.w);
+            const wy = toWorldY(player.y, player.h);
+            playerGroup.position.set(wx, wy, 0);
+            playerLight.position.set(wx, wy, 2.5);
+        }
+
+        function updatePhysics() {
+            // 3D 파티클 업데이트
+            for (let i = particles3D.length - 1; i >= 0; i--) {
+                const p = particles3D[i];
+                p.mesh.position.x += p.vx;
+                p.mesh.position.y += p.vy;
+                p.mesh.position.z += p.vz;
+                p.mesh.rotation.x += 0.1;
+                p.mesh.rotation.y += 0.1;
+                p.life -= 0.035;
+                p.mesh.scale.setScalar(Math.max(0.01, p.life));
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles3D.splice(i, 1);
+                }
+            }
+
+            // 글리치 홀로그램 잔상 업데이트
+            for (let i = glitchGhosts.length - 1; i >= 0; i--) {
+                const g = glitchGhosts[i];
+                g.life -= 0.06;
+                g.mesh.material.opacity = Math.max(0, g.life * 0.65);
+                g.mesh.scale.setScalar(0.85 + g.life * 0.15);
+                if (g.life <= 0) {
+                    scene.remove(g.mesh);
+                    glitchGhosts.splice(i, 1);
+                }
+            }
+
+            // 포탈 및 체크포인트 3D 회전 애니메이션
+            if (goalRing1 && goalRing2 && goalCore) {
+                goalRing1.rotation.z += 0.03;
+                goalRing1.rotation.x = Math.sin(Date.now() * 0.002) * 0.35;
+                goalRing2.rotation.z -= 0.05;
+                goalRing2.rotation.y += 0.04;
+                goalCore.rotation.y += 0.06;
+                goalCore.rotation.x += 0.04;
+            }
+            checkpointMeshes.forEach((cpMesh) => {
+                cpMesh.rotation.y += 0.04;
+            });
+
+            if (gameState !== 'PLAYING') return;
+
+            const stage = stages[currentStageIdx];
+
+            // 글리치 모드 AI 또는 수동 좌우 입력 처리
+            if (glitchMode) {
+                runGlitchAI(stage);
+                if (Math.random() < 0.38) {
+                    spawnGlitchGhost();
+                }
+                if (Math.random() < 0.45) {
+                    const glitchColors = [0xa855f7, 0x22d3ee, 0xf43f5e, 0x10b981];
+                    const c = glitchColors[Math.floor(Math.random() * glitchColors.length)];
+                    spawnParticles3D(player.x + player.w / 2, player.y + player.h / 2, c, 2);
+                    playerMat.color.setHex(c);
+                    playerMat.emissive.setHex(c);
+                    playerLight.color.setHex(c);
+                }
+                playerGroup.scale.set(
+                    1 + (Math.random() - 0.5) * 0.25,
+                    1 + (Math.random() - 0.5) * 0.25,
+                    1 + (Math.random() - 0.5) * 0.25
+                );
+            } else {
+                if (keys.left) player.vx = -player.speed;
+                else if (keys.right) player.vx = player.speed;
+                else player.vx *= 0.76;
+            }
+
+            // X축 이동 및 벽 충돌
+            player.x += player.vx;
+            for (const plat of stage.platforms) {
+                if (checkRectCollision(player, plat)) {
+                    if (player.vx > 0) player.x = plat.x - player.w;
+                    else if (player.vx < 0) player.x = plat.x + plat.w;
+                    player.vx = 0;
+                }
+            }
+
+            // Y축 중력 가속 및 충돌
+            player.vy += player.gravityForce * player.gravityDir;
+            if (player.vy > player.maxFallSpeed) player.vy = player.maxFallSpeed;
+            if (player.vy < -player.maxFallSpeed) player.vy = -player.maxFallSpeed;
+
+            player.y += player.vy;
+            player.isGrounded = false;
+
+            for (const plat of stage.platforms) {
+                if (checkRectCollision(player, plat)) {
+                    if (player.gravityDir === 1 && player.vy > 0) {
+                        player.y = plat.y - player.h;
+                        player.vy = 0;
+                        player.isGrounded = true;
+                    } else if (player.gravityDir === 1 && player.vy < 0) {
+                        player.y = plat.y + plat.h;
+                        player.vy = 0;
+                    } else if (player.gravityDir === -1 && player.vy < 0) {
+                        player.y = plat.y + plat.h;
+                        player.vy = 0;
+                        player.isGrounded = true;
+                    } else if (player.gravityDir === -1 && player.vy > 0) {
+                        player.y = plat.y - player.h;
+                        player.vy = 0;
+                    }
+                }
+            }
+
+            // 큐브 회전 연출
+            playerMesh.rotation.z -= player.vx * 0.045 * player.gravityDir;
+            playerWire.rotation.copy(playerMesh.rotation);
+
+            // 가시 함정 충돌 판정 (관대한 히트박스)
+            const hitbox = {
+                x: player.x + 4,
+                y: player.y + 4,
+                w: player.w - 8,
+                h: player.h - 8
+            };
+            for (const spike of stage.spikes) {
+                if (checkRectCollision(hitbox, spike)) {
+                    if (glitchMode) {
+                        // 글리치 위상 변이: 죽지 않고 위로 통과
+                        spawnParticles3D(player.x + player.w / 2, player.y + player.h / 2, 0xa855f7, 6);
+                        player.vy = -player.gravityDir * 4.5;
+                        break;
+                    }
+                    handleDeath();
+                    return;
+                }
+            }
+
+            // 중간 체크포인트 도달 판정
+            if (stage.checkpoints) {
+                stage.checkpoints.forEach((cp, idx) => {
+                    if (idx > activeCheckpointIdx && checkRectCollision(player, cp)) {
+                        activeCheckpointIdx = idx;
+                        playSound('checkpoint');
+                        spawnParticles3D(cp.x + cp.w / 2, cp.y + cp.h / 2, 0x38bdf8, 22);
+                        if (checkpointMeshes[idx]) {
+                            checkpointMeshes[idx].material.color.setHex(0x38bdf8);
+                            checkpointMeshes[idx].material.emissive.setHex(0x0284c7);
+                            checkpointMeshes[idx].material.emissiveIntensity = 0.95;
+                        }
+                        gravityStatus.textContent = `🚩 체크포인트 ${idx + 1} 저장 완료!`;
+                        gravityStatus.className = 'bg-emerald-950/90 border border-emerald-400 text-emerald-300 px-3 py-1 rounded-full backdrop-blur-sm';
+                    }
+                });
+            }
+
+            // 포탈 도달 판정
+            if (checkRectCollision(player, stage.goal)) {
+                playSound('clear');
+                spawnParticles3D(stage.goal.x + stage.goal.w / 2, stage.goal.y + stage.goal.h / 2, 0x10b981, 30);
+
+                if (currentStageIdx + 1 < stages.length) {
+                    loadStage(currentStageIdx + 1);
+                } else {
+                    gameState = 'CLEAR_ALL';
+                    overlayTitle.textContent = '🏆 10단계 모두 정복!';
+                    overlayTitle.className = 'text-3xl sm:text-5xl font-black mb-3 text-emerald-400';
+                    overlayDesc.innerHTML = `극한의 3D 공중 중력 파쿠르 10개 스테이지를 모두 클리어했습니다!<br>총 실패 횟수: <span class="text-rose-400 font-bold">${deathCount}회</span>`;
+                    startBtn.textContent = '1단계부터 다시 도전하기';
+                    overlay.classList.remove('hidden');
+                }
+            }
+
+            syncPlayer3D();
+        }
+
+        function updateCamera() {
+            const stage = stages[currentStageIdx];
+            const isLongStage = (stage.width || LOGICAL_W) > LOGICAL_W;
+
+            let focusX = playerGroup.position.x * 0.16;
+            if (isLongStage) {
+                const maxWorldX = toWorldX((stage.width || LOGICAL_W) - LOGICAL_W / 2);
+                focusX = Math.max(0, Math.min(maxWorldX, playerGroup.position.x + 8));
+            }
+
+            const targetX = focusX + Math.sin(camOffset.yaw) * 14;
+            const targetY = playerGroup.position.y * 0.16 + Math.sin(camOffset.pitch) * 12;
+            const targetZ = defaultCamPos.z;
+
+            camera.position.x += (targetX - camera.position.x) * (isLongStage ? 0.12 : 0.08);
+            camera.position.y += (targetY - camera.position.y) * 0.08;
+            camera.position.z += (targetZ - camera.position.z) * 0.1;
+
+            const lookX = isLongStage ? focusX : playerGroup.position.x * 0.08;
+            camera.lookAt(lookX, playerGroup.position.y * 0.08, 0);
+            bgGroup.position.x = camera.position.x * 0.85;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            updatePhysics();
+            updateCamera();
+            renderer.render(scene, camera);
+        }
+
+        // ================= 키보드 & 터치 입력 처리 =================
+        window.addEventListener('keydown', (e) => {
+            if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = true;
+            if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = true;
+            if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) {
+                e.preventDefault();
+                if (!e.repeat) flipGravity();
+            }
+            if (e.code === 'KeyR' && gameState === 'PLAYING') {
+                loadStage(currentStageIdx);
+            }
+            if (e.code === 'KeyG' && !e.repeat) {
+                toggleGlitchMode();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = false;
+            if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = false;
+        });
+
+        // 하단 버튼 바인딩
+        const btnLeft = document.getElementById('btn-left');
+        const btnRight = document.getElementById('btn-right');
+        const btnGravity = document.getElementById('btn-gravity');
+
+        const bindHold = (el, keyName) => {
+            el.addEventListener('mousedown', () => keys[keyName] = true);
+            el.addEventListener('mouseup', () => keys[keyName] = false);
+            el.addEventListener('mouseleave', () => keys[keyName] = false);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[keyName] = true; });
+            el.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyName] = false; });
+        };
+        bindHold(btnLeft, 'left');
+        bindHold(btnRight, 'right');
+
+        btnGravity.addEventListener('mousedown', (e) => { e.preventDefault(); flipGravity(); });
+        btnGravity.addEventListener('touchstart', (e) => { e.preventDefault(); flipGravity(); });
+
+        // 스테이지 선택 드롭다운 이벤트
+        stageSelect.addEventListener('change', (e) => {
+            const selected = parseInt(e.target.value, 10);
+            loadStage(selected);
+            stageSelect.blur();
+        });
+
+        // 게임 시작 버튼
+        startBtn.addEventListener('click', () => {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            deathCount = 0;
+            deathDisplay.textContent = '0';
+            loadStage(0);
+            gameState = 'PLAYING';
+            overlay.classList.add('hidden');
+        });
+
+        // 윈도우 로드 시 초기화 및 애니메이션 루프 시작
+        window.onload = () => {
+            onResize();
+            loadStage(0);
+            animate();
+        };
+    </script>
+</body>
+</html>
